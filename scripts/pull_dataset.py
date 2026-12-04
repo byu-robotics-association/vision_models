@@ -222,10 +222,16 @@ def main() -> None:
         version = project.version(version_number)
 
         download_dir = Path(f'datasets/raw/{source["name"]}-v{version_number}')
-        already_downloaded = download_dir.exists()
+        # A folder without data.yaml is an incomplete or damaged download
+        already_downloaded = (download_dir / 'data.yaml').exists()
 
-        # Download the specified dataset (Roboflow skips this if the folder exists)
-        dataset = version.download(export_format, location=str(download_dir))
+        # Roboflow skips the download if the folder exists, so force it when the
+        # existing folder is incomplete
+        dataset = version.download(
+            export_format,
+            location=str(download_dir),
+            overwrite=not already_downloaded,
+        )
 
         if already_downloaded:
             print(
