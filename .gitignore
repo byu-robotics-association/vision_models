@@ -1,5 +1,8 @@
-# Training a new model shouldn't be related a git commit
+# Training a new model shouldn't put data in a git commit
 datasets/data/
+#This prevents downloaded training images from accidentally being included in commits
+datasets/raw/
+
 runs/
 
 # Model weight files
@@ -9,5 +12,11 @@ runs/
 # Python
 .venv
 .ruff_cache
+__pycache__
 
-.env
+#This prevents downloaded training images from accidentally being included in commits
+datasets/
+!datasets/sources.yaml
+
+#This prevents api key leaking
+.env 
