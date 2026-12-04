@@ -5,10 +5,11 @@ import subprocess
 import sys
 from typing import Any
 
+from create_release import NOTES_FILENAME
 from validate_manifest import validate_manifest
 
 # Files in a release folder that are not listed in the manifest's 'files'
-METADATA_FILES = {'manifest.json', 'manifest.schema.json'}
+METADATA_FILES = {'manifest.json', 'manifest.schema.json', NOTES_FILENAME}
 
 
 def git(*args: str) -> str:
@@ -54,7 +55,8 @@ def confirm_files(release_path: Path, manifest: dict[str, Any]) -> list[Path]:
     Exit unless the folder exactly matches its manifest.
 
     The manifest must be valid, and the folder must hold exactly the files it
-    lists, with matching hashes. Returns every file to upload.
+    lists, with matching hashes. Returns every file to upload (everything but
+    the release notes, which become the release description).
     """
     schema = json.loads((release_path / 'manifest.schema.json').read_text())
     if not validate_manifest(manifest, schema):
@@ -80,7 +82,7 @@ def confirm_files(release_path: Path, manifest: dict[str, Any]) -> list[Path]:
             + '\n'.join(f'  {p}' for p in problems)
         )
 
-    return sorted(release_path / name for name in present)
+    return sorted(release_path / name for name in present - {NOTES_FILENAME})
 
 
 def confirm_git_state(training_commit: str) -> None:
@@ -108,7 +110,7 @@ def confirm_git_state(training_commit: str) -> None:
         )
 
 
-def release(tag: str, files: list[Path], training_commit: str) -> str:
+def release(tag: str, files: list[Path], training_commit: str, notes_path: Path) -> str:
     """Create the GitHub release, upload the files and return the release URL."""
     return subprocess.run(
         [
@@ -121,8 +123,8 @@ def release(tag: str, files: list[Path], training_commit: str) -> str:
             training_commit,
             '--title',
             tag,
-            '--notes',
-            f'Trained on commit {training_commit}',
+            '--notes-file',
+            str(notes_path),
         ],
         check=True,
         stdout=subprocess.PIPE,  # gh prints the release URL here
@@ -151,12 +153,15 @@ def main(release_dir: str, dry_run: bool) -> None:
     print('Files:')
     for f in files:
         print(f'  {f.name}')
+    notes_path = release_path / NOTES_FILENAME
+    print(f'\nRelease notes ({notes_path}):\n')
+    print(notes_path.read_text(), end='')
 
     if dry_run:
         print("\nAll checks passed. Remove '--dry-run' to publish to GitHub.")
         return
 
-    print(release(tag, files, training_commit))
+    print(release(tag, files, training_commit, notes_path))
 
 
 if __name__ == '__main__':

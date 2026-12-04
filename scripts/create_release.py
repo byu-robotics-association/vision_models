@@ -3,14 +3,20 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import tempfile
+from typing import Any
 
 from export import FORMATS
 import jsonschema
 import torch
+from ultralytics import YOLO
 import yaml
 
 SCHEMA_VERSION = 1
 SCHEMA_PATH = Path(f'manifest/v{SCHEMA_VERSION}/manifest.schema.json')
+
+# Used by github_release.py as the GitHub release description (not uploaded)
+NOTES_FILENAME = 'release_notes.md'
 
 
 def sha256(path: Path) -> str:
@@ -29,7 +35,7 @@ def dataset_id() -> str:
     )
 
 
-def make_manifest(model: str, version: str, release_path: Path) -> None:
+def make_manifest(model: str, version: str, release_path: Path) -> dict[str, Any]:
     ckpt = torch.load(
         release_path / f'{model}.pt', map_location='cpu', weights_only=False
     )
@@ -64,6 +70,64 @@ def make_manifest(model: str, version: str, release_path: Path) -> None:
     schema = json.loads(SCHEMA_PATH.read_text())
     jsonschema.validate(manifest, schema)  # raises ValidationError if invalid
     (release_path / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    return manifest
+
+
+def write_release_notes(
+    model_path: Path, manifest: dict[str, Any], release_path: Path
+) -> None:
+    """Evaluate the model on the val split and write a per-class metrics table."""
+    ckpt = torch.load(model_path, map_location='cpu', weights_only=False)
+    data = ckpt['train_args']['data']
+
+    model = YOLO(model_path)
+    # The metrics object doesn't keep the total image count, so read it from the
+    # validator when it finishes
+    seen: list[int] = []
+    model.add_callback('on_val_end', lambda validator: seen.append(validator.seen))
+
+    # Keep Ultralytics' output folder out of runs/
+    with tempfile.TemporaryDirectory() as tmp:
+        results = model.val(
+            data=data, split='val', plots=False, project=tmp, name='val'
+        )
+
+    box = results.box
+    rows = [
+        '| Class | Images | Instances | Precision | Recall | mAP50 | mAP50-95 |',
+        '|---|---:|---:|---:|---:|---:|---:|',
+        f'| **all** | {seen[0]} | {int(results.nt_per_class.sum())} '
+        f'| {box.mp:.3f} | {box.mr:.3f} '
+        f'| {box.map50:.3f} | {box.map:.3f} |',
+    ]
+    for class_id, name in enumerate(manifest['classes']):
+        images = int(results.nt_per_image[class_id])
+        instances = int(results.nt_per_class[class_id])
+        if class_id in results.ap_class_index:
+            i = list(results.ap_class_index).index(class_id)
+            p, r, ap50, ap = box.class_result(i)
+            scores = f'{p:.3f} | {r:.3f} | {ap50:.3f} | {ap:.3f}'
+        else:
+            # No examples of this class in the val split, so no score
+            scores = '— | — | — | —'
+        rows.append(f'| {name} | {images} | {instances} | {scores} |')
+
+    notes = [
+        f'Trained on commit {manifest["training_commit"]} with Ultralytics '
+        f'{manifest["ultralytics_version"]}.',
+        '',
+        f'- Dataset: `{manifest["dataset"]}`',
+        f'- Input size: {manifest["imgsz"][0]}x{manifest["imgsz"][1]}',
+        '',
+        '## Validation metrics',
+        '',
+        *rows,
+        '',
+        'Measured on the val split, which was also used to pick the best epoch, '
+        'so these numbers are slightly optimistic. "—" means the val split has '
+        'no examples of that class.',
+    ]
+    (release_path / NOTES_FILENAME).write_text('\n'.join(notes) + '\n')
 
 
 def main(model: str, version: str) -> None:
@@ -81,7 +145,8 @@ def main(model: str, version: str) -> None:
             f'runs/{model}/weights/best.{file_format}',
             release_path / f'{model}.{file_format}',
         )
-    make_manifest(model, version, release_path)
+    manifest = make_manifest(model, version, release_path)
+    write_release_notes(release_path / f'{model}.pt', manifest, release_path)
     shutil.copy2(f'manifest/v{SCHEMA_VERSION}/manifest.schema.json', release_path)
 
 
