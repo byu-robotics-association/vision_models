@@ -187,6 +187,33 @@ def process_dataset(
         print(f'Processed {source_config["name"]}: {source_split}')
 
 
+def write_data_yaml(output_dir: str | Path, canonical_classes: list[str]) -> Path:
+    """
+    Write the Ultralytics data.yaml for the merged dataset.
+
+    Only splits that have an images folder are listed. The dataset path is
+    absolute because Ultralytics resolves relative paths against its own
+    datasets_dir setting, not the current working directory.
+    """
+    output_dir = Path(output_dir).resolve()
+
+    data: dict[str, Any] = {'path': str(output_dir)}
+
+    for split in ('train', 'val', 'test'):
+        if (output_dir / 'images' / split).is_dir():
+            data[split] = f'images/{split}'
+
+    data['names'] = dict(enumerate(canonical_classes))
+
+    data_yaml_path = output_dir / 'data.yaml'
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    with data_yaml_path.open('w', encoding='utf-8') as file:
+        yaml.safe_dump(data, file, sort_keys=False)
+
+    return data_yaml_path
+
+
 def main() -> None:
     load_dotenv()
     # Read dataset configuration
@@ -250,6 +277,9 @@ def main() -> None:
         )
 
         print(f'Finished processing {source["name"]}')
+
+    data_yaml_path = write_data_yaml(merged_dir, config['canonical_classes'])
+    print(f'Wrote {data_yaml_path.relative_to(Path.cwd().resolve())}')
 
 
 if __name__ == '__main__':
