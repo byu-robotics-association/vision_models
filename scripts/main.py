@@ -1,12 +1,67 @@
-def main() -> None:
-    # pull dataset
-    # train
-    # export filetypes
-    # create release dir
-    # release to Github
+import sys
 
-    pass
+from create_release import main as create_release
+from export import FORMATS
+from export import main as export_formats
+from github_release import main as github_release
+from pull_dataset import main as pull_dataset
+from train import main as train
+
+
+def main(model: str, version: str) -> None:
+    # pull dataset
+    print('main.py - Pulling Dataset')
+    pull_dataset()
+
+    # train
+    print(f'main.py - training {model}')
+    weights = train(f'configs/{model}.yaml')
+
+    # export filetypes
+    print(f'main.py - exporting ({FORMATS})')
+    export_formats(weights)
+
+    # create release dir
+    print('main.py - creating release')
+    release_path = create_release(model, version, weights)
+
+    # release to Github
+    if not dry_run:
+        github_release(release_path, dry_run=True)
+
+        BOOL_MAP = {
+            '': True,  # Just pressing Enter picks the default (the capital Y)
+            'y': True,
+            'yes': True,
+            'n': False,
+            'no': False,
+        }
+
+        # Keep asking until the answer is one we recognize
+        while True:
+            answer = input('Do you want to release to Github? (Y/n) ')
+            try:
+                should_continue = BOOL_MAP[answer.strip().lower()]
+                break
+            except KeyError:
+                print(f'{answer!r} is not a valid answer. Please enter y or n.')
+
+        if not should_continue:
+            return
+
+    github_release(release_path, dry_run)
 
 
 if __name__ == '__main__':
-    main()
+    args = sys.argv[1:]
+    dry_run = '--dry-run' in args
+    if dry_run:
+        args.remove('--dry-run')
+    if len(args) != 2:
+        sys.exit(
+            f'Usage: {sys.argv[0]} <model> <version> [--dry-run] \
+(eg. bouy v1.0.0)'
+        )
+    if not args[1].startswith('v'):
+        sys.exit(f'Usage: <version> {args[1]} must start with v')
+    main(args[0], args[1])
