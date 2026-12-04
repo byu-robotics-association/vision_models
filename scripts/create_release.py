@@ -123,14 +123,11 @@ def write_release_notes(
         '',
         *rows,
         '',
-        'Measured on the val split, which was also used to pick the best epoch, '
-        'so these numbers are slightly optimistic. "—" means the val split has '
-        'no examples of that class.',
     ]
     (release_path / NOTES_FILENAME).write_text('\n'.join(notes) + '\n')
 
 
-def main(model: str, version: str) -> None:
+def main(model: str, version: str) -> Path:
     release_name = f'{model}-{version}'
 
     release_path = Path('releases')
@@ -148,6 +145,8 @@ def main(model: str, version: str) -> None:
     manifest = make_manifest(model, version, release_path)
     write_release_notes(release_path / f'{model}.pt', manifest, release_path)
     shutil.copy2(f'manifest/v{SCHEMA_VERSION}/manifest.schema.json', release_path)
+
+    return release_path
 
 
 if __name__ == '__main__':

@@ -132,8 +132,8 @@ def release(tag: str, files: list[Path], training_commit: str, notes_path: Path)
     ).stdout.strip()
 
 
-def main(release_dir: str, dry_run: bool) -> None:
-    release_path = Path(release_dir)
+def main(release_dir: Path | str, dry_run: bool) -> None:
+    release_path = Path(release_dir) if isinstance(release_dir, str) else release_dir
     manifest_path = release_path / 'manifest.json'
     if not manifest_path.is_file():
         sys.exit(f'{manifest_path} not found. Run scripts/create_release.py first.')
