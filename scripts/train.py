@@ -24,7 +24,9 @@ def main(config_arg: str) -> None:
     # straight through to Ultralytics as a training argument
     model.train(
         data=config.pop('dataset'),
-        project='runs',
+        # Must be absolute: Ultralytics puts a relative project inside its own
+        # runs_dir/<task>/ folder (e.g. runs/detect/runs/)
+        project=str(Path('runs').resolve()),
         name=config_path.stem,  # Name is the same as the yaml file
         **config,
     )
