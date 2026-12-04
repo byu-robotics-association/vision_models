@@ -1,0 +1,27 @@
+
+schema_version: 1
+
+# Standardized classes our boat will recognize
+canonical_classes:
+  - red_buoy
+  - green_buoy
+  - black_buoy
+  - yellow_buoy
+  - blue_buoy
+  - dock
+
+# Datasets to pull and merge
+sources:  
+  - name: roboboat-soe01-buoys
+    kind: roboflow
+    workspace: roboboat-soe01
+    project: buoys-dkb8e
+    version: 1
+    format: yolov8
+    license: CC-BY-4.0
+    expected_images: 1036
+    use: [train, val]
+    unmapped: drop
+    class_map:
+      "0": green_buoy
+      "2": red_pole_buoy

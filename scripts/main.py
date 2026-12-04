@@ -11,7 +11,7 @@ from train import main as train
 def main(model: str, version: str) -> None:
     # pull dataset
     print('main.py - Pulling Dataset')
-    pull_dataset()
+    pull_dataset(model)
 
     # train
     print(f'main.py - training {model}')

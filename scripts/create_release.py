@@ -27,8 +27,8 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def dataset_id() -> str:
-    with open('datasets/sources.yaml') as f:
+def dataset_id(model: str) -> str:
+    with open(f'datasets/sources/{model}.yaml') as f:
         sources = yaml.safe_load(f)['sources']
     return '+'.join(
         f'roboflow:{s["workspace"]}/{s["project"]}@v{s["version"]}' for s in sources
@@ -53,7 +53,7 @@ def make_manifest(model: str, version: str, release_path: Path) -> dict[str, Any
         'classes': [names[i] for i in sorted(names)],
         # If just one number, it's square
         'imgsz': [imgsz, imgsz] if isinstance(imgsz, int) else list(imgsz),
-        'dataset': dataset_id(),
+        'dataset': dataset_id(model),
         'training_commit': ckpt['git']['commit'],
         'ultralytics_version': ckpt['version'],
         'metrics': {
