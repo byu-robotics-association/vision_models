@@ -15,14 +15,15 @@ def main(model: str, version: str) -> None:
 
     # train
     print(f'main.py - training {model}')
-    train(f'configs/{model}.yaml')
+    weights = train(f'configs/{model}.yaml')
 
     # export filetypes
     print(f'main.py - exporting ({FORMATS})')
-    export_formats(f'runs/{model}/weights/best.pt')
+    export_formats(weights)
 
     # create release dir
-    release_path = create_release(model, version)
+    print('main.py - creating release')
+    release_path = create_release(model, version, weights)
 
     # release to Github
     if not dry_run:

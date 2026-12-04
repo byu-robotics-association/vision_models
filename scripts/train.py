@@ -6,7 +6,8 @@ from ultralytics.engine.trainer import BaseTrainer
 import yaml
 
 
-def main(config_arg: str) -> None:
+def main(config_arg: str) -> Path:
+    """Train a model from a config and return the path to its best.pt."""
     config_path = Path(config_arg)
 
     with config_path.open('r', encoding='utf-8') as file:
@@ -37,7 +38,10 @@ def main(config_arg: str) -> None:
     if not isinstance(trainer, BaseTrainer):
         raise TypeError(f'Expected a BaseTrainer, got {type(trainer).__name__}')
 
+    # Ultralytics never overwrites a run: if runs/<name> exists it saves to
+    # runs/<name>-2, -3, ... so return the path it actually used
     print(f'Best weights: {trainer.best}')
+    return Path(trainer.best)
 
 
 if __name__ == '__main__':

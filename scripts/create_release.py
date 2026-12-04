@@ -127,7 +127,16 @@ def write_release_notes(
     (release_path / NOTES_FILENAME).write_text('\n'.join(notes) + '\n')
 
 
-def main(model: str, version: str) -> Path:
+def main(model: str, version: str, weights: Path | None = None) -> Path:
+    """
+    Build releases/<model>-<version>/ and return its path.
+
+    weights is the best.pt to release, with its exported formats beside it.
+    Defaults to runs/<model>/weights/best.pt.
+    """
+    if weights is None:
+        weights = Path(f'runs/{model}/weights/best.pt')
+
     release_name = f'{model}-{version}'
 
     release_path = Path('releases')
@@ -136,22 +145,30 @@ def main(model: str, version: str) -> Path:
     release_path.mkdir(parents=True, exist_ok=True)
 
     # Copy files
-    shutil.copy2(f'runs/{model}/weights/best.pt', release_path / f'{model}.pt')
+    shutil.copy2(weights, release_path / f'{model}.pt')
     for file_format in FORMATS:
         shutil.copy2(
-            f'runs/{model}/weights/best.{file_format}',
+            weights.with_suffix(f'.{file_format}'),
             release_path / f'{model}.{file_format}',
         )
     manifest = make_manifest(model, version, release_path)
     write_release_notes(release_path / f'{model}.pt', manifest, release_path)
     shutil.copy2(f'manifest/v{SCHEMA_VERSION}/manifest.schema.json', release_path)
 
+    print('Release path:', release_path)
     return release_path
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        sys.exit(f'Usage: {sys.argv[0]} <model> <version> (eg. configs/bouy.yaml v1.0)')
+    if len(sys.argv) not in (3, 4):
+        sys.exit(
+            f'Usage: {sys.argv[0]} <model> <version> [weights] '
+            '(eg. bouy v1.0.0 runs/bouy-2/weights/best.pt)'
+        )
     if not sys.argv[2].startswith('v'):
         sys.exit(f'Usage: <version> {sys.argv[2]} must start with v')
-    main(sys.argv[1], sys.argv[2])
+    main(
+        sys.argv[1],
+        sys.argv[2],
+        Path(sys.argv[3]) if len(sys.argv) == 4 else None,
+    )

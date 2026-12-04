@@ -84,8 +84,8 @@ def compare_models(
     return problems
 
 
-def main(model_path_str: str) -> None:
-    model_path = Path(model_path_str)
+def main(model_path: str | Path) -> None:
+    model_path = Path(model_path) if isinstance(model_path, str) else model_path
     model = YOLO(model_path)
 
     images = sorted(VAL_IMAGES_DIR.iterdir())[:NUM_TEST_IMAGES]

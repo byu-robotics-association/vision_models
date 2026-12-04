@@ -13,3 +13,111 @@ In order to download datasets, you'll need an API secret from RoboFlow.  Create 
 ```bash
 cp example.env .env
 ```
+
+## Layout
+
+```
+configs/                    # Training configs, one per model (file name = model name)
+  bouy.yaml
+  dummy.yaml
+datasets/
+  sources.yaml              # Which Roboflow datasets to pull and how to map their classes
+  raw/                      # Raw Roboflow downloads (git-ignored)
+  merged/                   # Merged, class-mapped YOLO dataset (git-ignored, rebuilt each run)
+manifest/v1/
+  manifest.schema.json      # Schema every release manifest must match
+  manifest.example.json     # Example manifest
+scripts/
+  main.py                   # Runs the whole pipeline: pull, train, export, release
+  pull_dataset.py           # Download and merge the datasets in sources.yaml
+  train.py                  # Train a model from a config in configs/
+  export.py                 # Export best.pt to other formats (ONNX) and check they match
+  create_release.py         # Build releases/<model>-<version>/ with manifest and notes
+  github_release.py         # Check a release folder and publish it as a GitHub release
+  validate_manifest.py      # Check a manifest against the schema
+  tests/                    # Unit tests for the dataset tooling
+runs/                       # Training output from Ultralytics (git-ignored)
+  <model>/weights/best.pt
+releases/                   # Built releases (git-ignored)
+  <model>-v<version>/
+    <model>.pt
+    <model>.onnx
+    <model>.<file_format>   # Any other file formats that may be included
+    manifest.json
+    manifest.schema.json
+    release_notes.md        # Used as the GitHub release description, not uploaded
+example.env                 # Template for your .env file (Roboflow API key)
+pyproject.toml              # Dependencies, managed with uv
+```
+
+## Usage
+
+Here's an outline of the steps of each script in `scripts/`
+
+
+#### `pull_dataset.py`
+
+- Reads from `/datasets/sources.yaml`
+
+- Writes to `/datasets/raw/` and `/datasets/merged`
+
+  ```
+  Usage: ./scripts/pull_dataset.py
+  ```
+
+#### `train.py`
+
+- Reads from `/configs/<model>.yaml`
+
+- `<model>.yaml` contains a `dataset` path, which points to the output `/datasets/merged` from the previous step
+
+- Writes to `runs/<model>/`
+
+  ```
+  Usage: ./scripts/train.py <config>
+  # eg. configs/bouy.yaml
+  ```
+
+#### `export.py`
+
+- Reads from `runs/<model>-<n>/weights/best.pt`
+
+- Writes the other file formats, such as `.onnx` in the same path
+
+  ```
+  Usage: ./scripts/export.py <model>
+  # eg. runs/bouy/weights/best.pt
+  ```
+
+#### `create_release.py`
+
+- Reads from `runs/<model>-<n>/weights/best.*` (output of previous step)
+
+- Reads from `manifest/<version>/manifest.schema.json`
+
+- Writes to `releases/<model>-<version>/`
+
+  ```
+  Usage: ./scripts/create_release.py <model> <version> [weights]
+  # eg. bouy v1.0.0 runs/bouy-2/weights/best.pt
+  ```
+
+#### `github_release.py`
+
+- Reads from `releases/<model>-<version>/`
+
+- Publishes release to Github using `gh` and `git` commands
+
+  ```
+  Usage: ./scripts/create_release.py <release_dir> [--dry-run]
+  # eg. releases/bouy-v1.0.0 --dry-run
+  ```
+
+### `main.py`
+
+If you just want to run everything all together, `main.py` will run the above steps, asking for confirmation before releasing it to Github.
+
+```
+Usage: ./scripts/main.py <model> <version> [--dry-run]
+# eg. bouy v1.0.0 --dry-run
+```
