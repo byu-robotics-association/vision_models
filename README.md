@@ -21,15 +21,15 @@ configs/                    # Training configs, one per model (file name = model
   bouy.yaml
   dummy.yaml
 datasets/
-  sources.yaml              # Which Roboflow datasets to pull and how to map their classes
-  raw/                      # Raw Roboflow downloads (git-ignored)
-  merged/                   # Merged, class-mapped YOLO dataset (git-ignored, rebuilt each run)
+  sources/<model>.yaml      # Which Roboflow datasets each model uses and how to map their classes
+  raw/                      # Raw Roboflow downloads, shared by all models (git-ignored)
+  merged/<model>/           # Merged, class-mapped YOLO dataset (git-ignored, rebuilt each run)
 manifest/v1/
   manifest.schema.json      # Schema every release manifest must match
   manifest.example.json     # Example manifest
 scripts/
   main.py                   # Runs the whole pipeline: pull, train, export, release
-  pull_dataset.py           # Download and merge the datasets in sources.yaml
+  pull_dataset.py           # Download and merge the datasets in sources/<model>.yaml
   train.py                  # Train a model from a config in configs/
   export.py                 # Export best.pt to other formats (ONNX) and check they match
   create_release.py         # Build releases/<model>-<version>/ with manifest and notes
@@ -57,19 +57,20 @@ Here's an outline of the steps of each script in `scripts/`
 
 #### `pull_dataset.py`
 
-- Reads from `/datasets/sources.yaml`
+- Reads from `/datasets/sources/<model>.yaml`
 
-- Writes to `/datasets/raw/` and `/datasets/merged`
+- Writes to `/datasets/raw/` and `/datasets/merged/<model>/`
 
   ```
-  Usage: ./scripts/pull_dataset.py
+  Usage: ./scripts/pull_dataset.py <model>
+  # eg. bouy
   ```
 
 #### `train.py`
 
 - Reads from `/configs/<model>.yaml`
 
-- `<model>.yaml` contains a `dataset` path, which points to the output `/datasets/merged` from the previous step
+- `<model>.yaml` contains a `dataset` path, which points to `/datasets/merged/<model>/data.yaml` from the previous step
 
 - Writes to `runs/<model>/`
 

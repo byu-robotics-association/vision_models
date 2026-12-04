@@ -1,5 +1,5 @@
 base_model: yolov8n.pt
-dataset: datasets/merged/data.yaml
+dataset: datasets/merged/dummy/data.yaml
 epochs: 7
 imgsz: 640
 device: mps  # Makes sure to use the GPU (runs much faster)

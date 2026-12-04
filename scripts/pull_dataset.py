@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import shutil
+import sys
 from typing import Any
 
 from dotenv import load_dotenv
@@ -146,7 +147,7 @@ def process_dataset(
         if not images_dir.exists():
             continue
 
-        # Only process splits approved in sources.yaml
+        # Only process splits listed in the source's 'use'
         if output_split not in source_config['use']:
             continue
 
@@ -214,10 +215,13 @@ def write_data_yaml(output_dir: str | Path, canonical_classes: list[str]) -> Pat
     return data_yaml_path
 
 
-def main() -> None:
+def main(model: str) -> Path:
+    """Pull and merge the datasets for a model. Returns the merged data.yaml."""
     load_dotenv()
-    # Read dataset configuration
-    config_path = Path('datasets/sources.yaml')
+    # Each model has its own list of sources
+    config_path = Path(f'datasets/sources/{model}.yaml')
+    if not config_path.is_file():
+        sys.exit(f'{config_path} not found. Create it to list the sources for {model}.')
 
     with config_path.open('r', encoding='utf-8') as file:
         config = yaml.safe_load(file)
@@ -230,8 +234,9 @@ def main() -> None:
 
     rf = Roboflow(api_key=api_key)
 
-    # Rebuild the merged dataset from scratch so it always matches sources.yaml
-    merged_dir = Path('datasets/merged')
+    # Rebuild the merged dataset from scratch so it always matches the sources file.
+    # Each model gets its own folder so pulling one doesn't overwrite another.
+    merged_dir = Path(f'datasets/merged/{model}')
 
     if merged_dir.exists():
         shutil.rmtree(merged_dir)
@@ -280,7 +285,11 @@ def main() -> None:
 
     data_yaml_path = write_data_yaml(merged_dir, config['canonical_classes'])
     print(f'Wrote {data_yaml_path.relative_to(Path.cwd().resolve())}')
+    return data_yaml_path
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) != 2:
+        sys.exit(f'Usage: {sys.argv[0]} <model> (eg. bouy)')
+
+    main(sys.argv[1])

@@ -1,6 +1,6 @@
 # Training a new model shouldn't put data in a git commit
 datasets/data/
-#This prevents downloaded training images from accidentally being included in commits
+# This prevents downloaded training images from accidentally being included in commits
 datasets/raw/
 
 runs/
@@ -15,9 +15,9 @@ releases/
 .ruff_cache
 __pycache__
 
-#This prevents downloaded training images from accidentally being included in commits
-datasets/
-!datasets/sources.yaml
+# This prevents downloaded training images from accidentally being included in commits
+datasets/*
+!datasets/sources/
 
-#This prevents api key leaking
+# This prevents api key leaking
 .env 

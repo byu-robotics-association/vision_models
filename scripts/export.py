@@ -6,11 +6,11 @@ import numpy as np
 import torch
 from ultralytics import YOLO
 from ultralytics.engine.results import Results
+import yaml
 
 FORMATS: list[str] = ['onnx']
 
-# Images used to compare the original and exported models
-VAL_IMAGES_DIR = Path('datasets/merged/images/val')
+# Number of val images used to compare the original and exported models
 NUM_TEST_IMAGES = 20
 
 # Since the models in different formats do math differently, there is a margin of error.
@@ -84,14 +84,25 @@ def compare_models(
     return problems
 
 
+def val_images_dir(model: YOLO) -> Path:
+    """Find the val images of the dataset the model was trained on."""
+    data_yaml = Path(model.ckpt['train_args']['data'])
+    with data_yaml.open('r', encoding='utf-8') as file:
+        data = yaml.safe_load(file)
+    return Path(data['path']) / data['val']
+
+
 def main(model_path: str | Path) -> None:
     model_path = Path(model_path) if isinstance(model_path, str) else model_path
     model = YOLO(model_path)
 
-    images = sorted(VAL_IMAGES_DIR.iterdir())[:NUM_TEST_IMAGES]
+    images_dir = val_images_dir(model)
+    images = (
+        sorted(images_dir.iterdir())[:NUM_TEST_IMAGES] if images_dir.is_dir() else []
+    )
     if not images:
         raise FileNotFoundError(
-            f'No images in {VAL_IMAGES_DIR}. Run scripts/pull_dataset.py first.'
+            f'No images in {images_dir}. Run scripts/pull_dataset.py first.'
         )
 
     # Export formats
