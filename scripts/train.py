@@ -1,0 +1,45 @@
+from pathlib import Path
+import sys
+
+from ultralytics import YOLO
+from ultralytics.engine.trainer import BaseTrainer
+import yaml
+
+
+def main(config_arg: str) -> None:
+    config_path = Path(config_arg)
+
+    with config_path.open('r', encoding='utf-8') as file:
+        config = yaml.safe_load(file)
+
+    # These fields are required to run
+    for field in ('base_model', 'dataset'):
+        if field not in config:
+            sys.exit(f'{config_path}: missing required field "{field}"')
+
+    # Load the starting weights named in the config
+    model = YOLO(config.pop('base_model'))
+
+    # Every other config key (epochs, imgsz, device, batch, ...) is passed
+    # straight through to Ultralytics as a training argument
+    model.train(
+        data=config.pop('dataset'),
+        project='runs',
+        name=config_path.stem,  # Name is the same as the yaml file
+        **config,
+    )
+
+    # A single dataset always gets a regular trainer (MultiTrainer is only used
+    # when data is a list), and only a regular trainer has a best.pt path
+    trainer = model.trainer
+    if not isinstance(trainer, BaseTrainer):
+        raise TypeError(f'Expected a BaseTrainer, got {type(trainer).__name__}')
+
+    print(f'Best weights: {trainer.best}')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        sys.exit(f'Usage: {sys.argv[0]} <config> (eg. configs/bouy.yaml)')
+
+    main(sys.argv[1])
