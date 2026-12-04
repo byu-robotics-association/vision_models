@@ -62,7 +62,7 @@ Here's an outline of the steps of each script in `scripts/`
 - Writes to `/datasets/raw/` and `/datasets/merged/<model>/`
 
   ```
-  Usage: ./scripts/pull_dataset.py <model>
+  Usage: ./scripts/pull_dataset.py <model> [--dry-run]
   # eg. bouy
   ```
 

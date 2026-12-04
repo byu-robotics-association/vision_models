@@ -11,19 +11,7 @@ canonical_classes:
   - dock
 
 # Datasets to pull and merge
-sources:
-  # - name: mhseals-buoys
-  #   kind: roboflow
-  #   workspace: mhseals
-  #   project: buoys-4naae
-  #   version: 21  # Verified this against Roboflow
-  #   format: yolov8
-  #   license: CC-BY-NC-SA-4.0
-  #   expected_images: 49613
-  #   use: [train, val]
-  #   unmapped: drop
-
-  
+sources:  
   - name: roboboat-soe01-buoys
     kind: roboflow
     workspace: roboboat-soe01
@@ -34,13 +22,6 @@ sources:
     expected_images: 1036
     use: [train, val]
     unmapped: drop
-
-    # these are the six classes I have chosen, not sure what classes we actually need
     class_map:
       "0": green_buoy
-      "1": null
-      "2": red_buoy
-      # black_buoy: black_buoy
-      # yellow_buoy: yellow_buoy
-      # blue_buoy: blue_buoy
-      # dock: dock
+      "2": red_pole_buoy

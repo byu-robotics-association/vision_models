@@ -12,16 +12,46 @@ canonical_classes:
 
 # Datasets to pull and merge
 sources:
-  # - name: mhseals-buoys
-  #   kind: roboflow
-  #   workspace: mhseals
-  #   project: buoys-4naae
-  #   version: 21  # Verified this against Roboflow
-  #   format: yolov8
-  #   license: CC-BY-NC-SA-4.0
-  #   expected_images: 49613
-  #   use: [train, val]
-  #   unmapped: drop
+  - name: mhseals-buoys
+    kind: roboflow
+    workspace: mhseals
+    project: buoys-4naae
+    version: 21
+    format: yolov8
+    license: CC-BY-NC-SA-4.0
+    expected_images: 49613
+    use: [train, val]
+    unmapped: drop
+
+    class_map:
+      "0": dock
+      "1": black_buoy
+      # "2": black_circle
+      # "3": black_cross
+      # "4": black_target_boat
+      # "5": black_triangle
+      "6": blue_buoy
+      # "7": blue_circle
+      # "8": blue_cross
+      # "9": blue_racquet_ball
+      # "10": blue_triangle
+      "11": green_buoy
+      # "12": green_circle
+      # "13": green_cross
+      # "14": green_light_buoy
+      # "15": green_pole_buoy
+      # "16": green_triangle
+      "17": red_buoy
+      # "18": red_circle
+      # "19": red_cross
+      # "20": red_light_buoy
+      # "21": red_pole_buoy
+      # "22": red_racquet_ball
+      # "23": red_square
+      # "24": red_triangle
+      "25": yellow_buoy
+      # "26": yellow_racquet_ball
+      # "27": yellow_target_boat
 
   
   - name: roboboat-soe01-buoys
@@ -35,12 +65,7 @@ sources:
     use: [train, val]
     unmapped: drop
 
-    # these are the six classes I have chosen, not sure what classes we actually need
     class_map:
       "0": green_buoy
-      "1": null
+      # "1": red_racquet_ball
       "2": red_buoy
-      # black_buoy: black_buoy
-      # yellow_buoy: yellow_buoy
-      # blue_buoy: blue_buoy
-      # dock: dock

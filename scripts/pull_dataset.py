@@ -8,6 +8,10 @@ from dotenv import load_dotenv
 from roboflow import Roboflow
 import yaml
 
+# Roboflow often names its validation split "valid"
+SPLIT_NAMES = {'train': 'train', 'valid': 'val', 'val': 'val', 'test': 'test'}
+IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png'}
+
 
 def build_class_mapping(
     source_classes: list[str],
@@ -135,12 +139,7 @@ def process_dataset(
         source_classes, canonical_classes, source_config['class_map']
     )
 
-    # Roboflow often names its validation split "valid"
-    split_names = {'train': 'train', 'valid': 'val', 'val': 'val', 'test': 'test'}
-
-    image_extensions = {'.jpg', '.jpeg', '.png'}
-
-    for source_split, output_split in split_names.items():
+    for source_split, output_split in SPLIT_NAMES.items():
         images_dir = source_dir / source_split / 'images'
         labels_dir = source_dir / source_split / 'labels'
 
@@ -161,7 +160,7 @@ def process_dataset(
             if not image_path.is_file():
                 continue
 
-            if image_path.suffix.lower() not in image_extensions:
+            if image_path.suffix.lower() not in IMAGE_EXTENSIONS:
                 continue
 
             # Prefix names to avoid collisions across datasets
@@ -215,8 +214,173 @@ def write_data_yaml(output_dir: str | Path, canonical_classes: list[str]) -> Pat
     return data_yaml_path
 
 
-def main(model: str) -> Path:
-    """Pull and merge the datasets for a model. Returns the merged data.yaml."""
+REQUIRED_SOURCE_FIELDS = ('name', 'workspace', 'project', 'version', 'format', 'use')
+VALID_SPLITS = {'train', 'val', 'test'}
+
+
+def validate_sources(config: Any) -> list[str]:
+    """
+    Check a sources file for mistakes that would otherwise only show up later.
+
+    Returns a list of problems. An empty list means the file is valid. This
+    runs before anything is downloaded, so a mistake doesn't cost a download.
+    """
+    if not isinstance(config, dict):
+        return ['The file is empty or is not a YAML mapping']
+
+    problems: list[str] = []
+
+    canonical = config.get('canonical_classes')
+    if not isinstance(canonical, list) or not canonical:
+        problems.append('canonical_classes must be a non-empty list')
+        canonical = []
+    elif len(set(canonical)) != len(canonical):
+        problems.append('canonical_classes has duplicate entries')
+
+    sources = config.get('sources')
+    if not isinstance(sources, list) or not sources:
+        problems.append('sources must be a non-empty list')
+        return problems
+
+    seen_names: set[str] = set()
+    for index, source in enumerate(sources):
+        if not isinstance(source, dict):
+            problems.append(f'sources[{index}] is not a mapping')
+            continue
+
+        label = source.get('name') or f'sources[{index}]'
+
+        for field in REQUIRED_SOURCE_FIELDS:
+            if field not in source:
+                problems.append(f'{label}: missing "{field}"')
+
+        # The name is used as a folder name and file prefix, so it must be unique
+        if 'name' in source:
+            if source['name'] in seen_names:
+                problems.append(f'{label}: duplicate name')
+            seen_names.add(source['name'])
+
+        use = source.get('use')
+        if 'use' in source:
+            if not isinstance(use, list) or not use:
+                problems.append(f'{label}: "use" must be a non-empty list')
+            else:
+                for split in use:
+                    if split not in VALID_SPLITS:
+                        problems.append(
+                            f'{label}: unknown split "{split}" in "use" '
+                            f'(expected {", ".join(sorted(VALID_SPLITS))})'
+                        )
+
+        # Optional, but if present it's checked against the download
+        expected = source.get('expected_images')
+        if 'expected_images' in source and (
+            not isinstance(expected, int) or isinstance(expected, bool) or expected < 1
+        ):
+            problems.append(f'{label}: "expected_images" must be a positive integer')
+
+        class_map = source.get('class_map')
+        if 'class_map' not in source:
+            problems.append(f'{label}: missing "class_map"')
+        elif not isinstance(class_map, dict) or not class_map:
+            problems.append(f'{label}: "class_map" must be a non-empty mapping')
+        else:
+            for key, target in class_map.items():
+                # Unquoted numbers become ints in YAML, which never match the
+                # string class names read from the dataset, so they'd be
+                # silently dropped
+                if not isinstance(key, str):
+                    problems.append(
+                        f'{label}: class_map key {key!r} must be quoted ("{key}")'
+                    )
+                if target is not None and target not in canonical:
+                    problems.append(
+                        f'{label}: class_map maps "{key}" to "{target}", '
+                        'which is not in canonical_classes'
+                    )
+
+    return problems
+
+
+def roboflow_url(source: dict[str, Any]) -> str:
+    """Link to the exact dataset version on Roboflow Universe."""
+    return (
+        f'https://universe.roboflow.com/{source["workspace"]}/'
+        f'{source["project"]}/dataset/{source["version"]}'
+    )
+
+
+def print_source_urls(config: Any) -> None:
+    """
+    Print a link to each source, so it's easy to look at the data.
+
+    Runs before validation, so it skips any source too incomplete to link to.
+    """
+    sources = config.get('sources') if isinstance(config, dict) else None
+    if not isinstance(sources, list):
+        return
+
+    print('Sources:')
+    for index, source in enumerate(sources):
+        if not isinstance(source, dict):
+            continue
+        label = source.get('name') or f'sources[{index}]'
+        if all(field in source for field in ('workspace', 'project', 'version')):
+            print(f'  {label}: {roboflow_url(source)}')
+        else:
+            print(f'  {label}: (no link, needs workspace, project and version)')
+    print()
+
+
+def count_images(download_dir: Path) -> int:
+    """Count the images in every split of a downloaded dataset."""
+    total = 0
+    for split in SPLIT_NAMES:
+        images_dir = download_dir / split / 'images'
+        if images_dir.is_dir():
+            total += sum(
+                1
+                for p in images_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+            )
+    return total
+
+
+def image_count_problem(source: dict[str, Any], download_dir: Path) -> str | None:
+    """
+    Compare a download with the source's expected_images.
+
+    Returns a description of the mismatch, or None if it matches or the source
+    has no expected_images.
+    """
+    expected = source.get('expected_images')
+    if expected is None:
+        return None
+
+    actual = count_images(download_dir)
+    if actual == expected:
+        return None
+
+    return (
+        f'{source["name"]}: expected {expected} images but {download_dir} has '
+        f'{actual}. Check "version" and "expected_images" against '
+        f'{roboflow_url(source)}. If the download is incomplete, delete '
+        f'{download_dir} and run again.'
+    )
+
+
+def raw_dir(source: dict[str, Any]) -> Path:
+    """Folder a source's Roboflow download goes in (shared by all models)."""
+    return Path(f'datasets/raw/{source["name"]}-v{source["version"]}')
+
+
+def main(model: str, dry_run: bool = False) -> Path:
+    """
+    Pull and merge the datasets for a model. Returns the merged data.yaml.
+
+    With dry_run, only check the sources file and API key and show what would
+    be downloaded. Nothing is downloaded, written or deleted.
+    """
     load_dotenv()
     # Each model has its own list of sources
     config_path = Path(f'datasets/sources/{model}.yaml')
@@ -226,17 +390,48 @@ def main(model: str) -> Path:
     with config_path.open('r', encoding='utf-8') as file:
         config = yaml.safe_load(file)
 
+    # Before validating, so the links show up even if the file has problems
+    # (e.g. to look up the class names needed for a missing class_map)
+    print_source_urls(config)
+
+    # Catch mistakes before downloading anything or deleting the merged dataset
+    problems = validate_sources(config)
+    if problems:
+        sys.exit(
+            f'{config_path} has problems:\n' + '\n'.join(f'  {p}' for p in problems)
+        )
+
     # Read API key from environment
     api_key = os.environ.get('ROBOFLOW_API_KEY')
 
     if not api_key:
         raise RuntimeError('ROBOFLOW_API_KEY environment variable is missing.')
 
-    rf = Roboflow(api_key=api_key)
-
     # Rebuild the merged dataset from scratch so it always matches the sources file.
     # Each model gets its own folder so pulling one doesn't overwrite another.
     merged_dir = Path(f'datasets/merged/{model}')
+
+    if dry_run:
+        print(f'{config_path} is valid.\n')
+        for source in config['sources']:
+            download_dir = raw_dir(source)
+            # Same test as the real run: a folder without data.yaml is incomplete
+            if not (download_dir / 'data.yaml').exists():
+                print(f'  {source["name"]}: would download to {download_dir}')
+                continue
+
+            print(
+                f'  {source["name"]}: already downloaded to {download_dir} '
+                f'({count_images(download_dir)} images)'
+            )
+            # A cached download can be checked without downloading anything
+            problem = image_count_problem(source, download_dir)
+            if problem:
+                print(f'    WARNING: {problem}')
+        print(f"\nWould rebuild {merged_dir}. Remove '--dry-run' to pull.")
+        return merged_dir / 'data.yaml'
+
+    rf = Roboflow(api_key=api_key)
 
     if merged_dir.exists():
         shutil.rmtree(merged_dir)
@@ -253,7 +448,7 @@ def main(model: str) -> Path:
         project = rf.workspace(workspace).project(project_name)
         version = project.version(version_number)
 
-        download_dir = Path(f'datasets/raw/{source["name"]}-v{version_number}')
+        download_dir = raw_dir(source)
         # A folder without data.yaml is an incomplete or damaged download
         already_downloaded = (download_dir / 'data.yaml').exists()
 
@@ -273,6 +468,11 @@ def main(model: str) -> Path:
         else:
             print(f'Downloaded to: {dataset.location}')
 
+        # Catch a wrong version number or a broken download before using it
+        problem = image_count_problem(source, Path(dataset.location))
+        if problem:
+            sys.exit(problem)
+
         # Process the downloaded dataset
         process_dataset(
             source_dir=dataset.location,
@@ -289,7 +489,11 @@ def main(model: str) -> Path:
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
-        sys.exit(f'Usage: {sys.argv[0]} <model> (eg. bouy)')
+    args = sys.argv[1:]
+    dry_run = '--dry-run' in args
+    if dry_run:
+        args.remove('--dry-run')
+    if len(args) != 1:
+        sys.exit(f'Usage: {sys.argv[0]} <model> [--dry-run] (eg. bouy)')
 
-    main(sys.argv[1])
+    main(args[0], dry_run)
