@@ -4,6 +4,7 @@ datasets/data/
 datasets/raw/
 
 runs/
+releases/
 
 # Model weight files
 *.pt
