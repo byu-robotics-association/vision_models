@@ -3,7 +3,7 @@ import sys
 
 from ultralytics import YOLO
 from ultralytics.engine.trainer import BaseTrainer
-from github_release import confirm_clean_tree, confirm_git_state
+from github_release import confirm_clean_tree, confirm_git_state, git
 import yaml
 
 
@@ -50,5 +50,5 @@ if __name__ == '__main__':
         sys.exit(f'Usage: {sys.argv[0]} <config> (eg. configs/bouy.yaml)')
 
     confirm_clean_tree()
-    confirm_git_state()
+    confirm_git_state(git('rev-parse', 'HEAD'))
     main(sys.argv[1])
