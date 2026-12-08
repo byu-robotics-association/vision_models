@@ -98,6 +98,12 @@ Here's an outline of the steps of each script in `scripts/`
 
 - Writes to `releases/<model>-<version>/`
 
+- Records the weights the model was trained from as `base_model` in the
+  manifest. To build on an earlier release, set `base_model` in the config to
+  its `.pt` inside the release folder (eg.
+  `releases/bouy-v1.0.0/bouy.pt`), so its `manifest.json` sits beside it and
+  the new release records it by name and version
+
   ```
   Usage: ./scripts/create_release.py <model> <version> [weights]
   # eg. bouy v1.0.0 runs/bouy-2/weights/best.pt

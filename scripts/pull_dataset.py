@@ -26,6 +26,16 @@ def build_class_mapping(
     """
     canonical_ids = {name: index for index, name in enumerate(canonical_classes)}
 
+    # Keys are matched against source class names, so a key that isn't one
+    # (eg. a class ID like "17" when the names are words) would silently map
+    # nothing and leave its images unlabeled
+    unknown = [key for key in class_map if key not in source_classes]
+    if unknown:
+        raise ValueError(
+            f'class_map keys {unknown} are not class names in the source dataset. '
+            f'Its classes are: {source_classes}'
+        )
+
     mapping = {}
 
     for source_id, source_name in enumerate(source_classes):
@@ -73,18 +83,45 @@ def load_source_classes(data_yaml_path: str | Path) -> list[str]:
     raise ValueError('Unsupported class names format')
 
 
+def polygon_to_bbox(
+    coords: list[float], input_path: Path, line_number: int
+) -> list[str]:
+    """
+    Convert normalized polygon points to a YOLO box.
+
+    Points are x1 y1 x2 y2 ...; the box is cx cy w h, clipped to the image.
+    """
+    xs = [min(max(x, 0.0), 1.0) for x in coords[0::2]]
+    ys = [min(max(y, 0.0), 1.0) for y in coords[1::2]]
+
+    x_min, x_max = min(xs), max(xs)
+    y_min, y_max = min(ys), max(ys)
+
+    if x_max <= x_min or y_max <= y_min:
+        raise ValueError(f'{input_path}:{line_number}: Degenerate polygon.')
+
+    box = [
+        (x_min + x_max) / 2,
+        (y_min + y_max) / 2,
+        x_max - x_min,
+        y_max - y_min,
+    ]
+    return [f'{value:.6f}' for value in box]
+
+
 def convert_yolo_labels(
-    input_path: str | Path, output_path: str | Path, mapping: dict[int, int]
-) -> None:
+    input_path: str | Path, mapping: dict[int, int]
+) -> tuple[list[str], bool]:
     """
     Convert a YOLO annotation file using a class-ID mapping.
 
-    Labels without a matching class are excluded.
+    Returns the converted label lines, and whether the file had any label whose
+    class is not in the mapping (those labels are left out of the lines).
     """
     input_path = Path(input_path)
-    output_path = Path(output_path)
 
     converted_lines = []
+    has_unmapped = False
 
     with input_path.open('r', encoding='utf-8') as file:
         for line_number, line in enumerate(file, start=1):
@@ -93,28 +130,32 @@ def convert_yolo_labels(
             if not parts:
                 continue
 
-            if len(parts) != 5:
-                raise ValueError(
-                    f'{input_path}:{line_number}: Expected 5 values per YOLO detection.'
-                )
-
             old_class_id = int(parts[0])
 
-            # Drop classes not included in our mapping
+            # Leave out classes not included in our mapping
             if old_class_id not in mapping:
+                has_unmapped = True
                 continue
 
             new_class_id = mapping[old_class_id]
 
-            # Preserve the original bounding-box coordinates
-            converted_lines.append(' '.join([str(new_class_id)] + parts[1:]))
+            if len(parts) == 5:
+                # Bounding box: preserve the original coordinates
+                box = parts[1:]
+            elif len(parts) >= 7 and len(parts) % 2 == 1:
+                # Polygon (segmentation) label: use its enclosing bounding box
+                box = polygon_to_bbox(
+                    [float(value) for value in parts[1:]], input_path, line_number
+                )
+            else:
+                raise ValueError(
+                    f'{input_path}:{line_number}: Expected a YOLO box (5 values) '
+                    f'or polygon (odd count >= 7), got {len(parts)} values.'
+                )
 
-    # Create output directory if needed
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+            converted_lines.append(' '.join([str(new_class_id)] + box))
 
-    with output_path.open('w', encoding='utf-8') as file:
-        if converted_lines:
-            file.write('\n'.join(converted_lines) + '\n')
+    return converted_lines, has_unmapped
 
 
 def process_dataset(
@@ -126,7 +167,10 @@ def process_dataset(
     """
     Copy source images into a standardized dataset and convert their class IDs.
 
-    Assumes a YOLO object-detection dataset.
+    Assumes a YOLO object-detection dataset. The source's 'unmapped' setting
+    decides what happens to an image with a class not in its class_map:
+    'drop' skips the image, and 'background' (the default) keeps it without
+    those labels, so the objects count as background.
     """
     source_dir = Path(source_dir)
     output_dir = Path(output_dir)
@@ -135,9 +179,15 @@ def process_dataset(
     source_classes = load_source_classes(source_dir / 'data.yaml')
 
     # 2. Create the mapping from original IDs to our IDs
-    mapping = build_class_mapping(
-        source_classes, canonical_classes, source_config['class_map']
-    )
+    try:
+        mapping = build_class_mapping(
+            source_classes, canonical_classes, source_config['class_map']
+        )
+    except ValueError as error:
+        # Say which source is wrong, since a model can merge several
+        raise ValueError(f'{source_config["name"]}: {error}') from error
+
+    unmapped = source_config.get('unmapped', 'background')
 
     for source_split, output_split in SPLIT_NAMES.items():
         images_dir = source_dir / source_split / 'images'
@@ -155,6 +205,9 @@ def process_dataset(
 
         output_images.mkdir(parents=True, exist_ok=True)
         output_labels.mkdir(parents=True, exist_ok=True)
+
+        copied = 0
+        dropped = 0
 
         for image_path in images_dir.iterdir():
             if not image_path.is_file():
@@ -174,17 +227,28 @@ def process_dataset(
             if new_image.exists() or new_label.exists():
                 raise FileExistsError(f'Output already exists for {image_path.name}')
 
-            # Copy the original image
-            shutil.copy2(image_path, new_image)
-
             if original_label.exists():
-                # Convert its annotations
-                convert_yolo_labels(original_label, new_label, mapping)
+                lines, has_unmapped = convert_yolo_labels(original_label, mapping)
             else:
                 # An image without objects is a negative example
-                new_label.write_text('', encoding='utf-8')
+                lines, has_unmapped = [], False
 
-        print(f'Processed {source_config["name"]}: {source_split}')
+            # The unmapped objects are still in the picture, so keeping it
+            # without their labels would teach the model they're background
+            if has_unmapped and unmapped == 'drop':
+                dropped += 1
+                continue
+
+            shutil.copy2(image_path, new_image)
+            new_label.write_text(
+                ''.join(line + '\n' for line in lines), encoding='utf-8'
+            )
+            copied += 1
+
+        print(
+            f'Processed {source_config["name"]}: {source_split} '
+            f'({copied} images, {dropped} dropped for unmapped classes)'
+        )
 
 
 def write_data_yaml(output_dir: str | Path, canonical_classes: list[str]) -> Path:
@@ -216,6 +280,7 @@ def write_data_yaml(output_dir: str | Path, canonical_classes: list[str]) -> Pat
 
 REQUIRED_SOURCE_FIELDS = ('name', 'workspace', 'project', 'version', 'format', 'use')
 VALID_SPLITS = {'train', 'val', 'test'}
+UNMAPPED_MODES = {'drop', 'background'}
 
 
 def validate_sources(config: Any) -> list[str]:
@@ -278,6 +343,13 @@ def validate_sources(config: Any) -> list[str]:
             not isinstance(expected, int) or isinstance(expected, bool) or expected < 1
         ):
             problems.append(f'{label}: "expected_images" must be a positive integer')
+
+        # Optional: what to do with images that have classes not in class_map
+        if 'unmapped' in source and source['unmapped'] not in UNMAPPED_MODES:
+            problems.append(
+                f'{label}: "unmapped" must be one of '
+                f'{", ".join(sorted(UNMAPPED_MODES))}'
+            )
 
         class_map = source.get('class_map')
         if 'class_map' not in source:

@@ -24,4 +24,4 @@ sources:
     unmapped: drop
     class_map:
       "0": green_buoy
-      "2": red_pole_buoy
+      "2": red_buoy
