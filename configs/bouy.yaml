@@ -1,4 +1,4 @@
-base_model: releases/bouy-v1.0.0
+base_model: releases/bouy-v1.0.0/bouy.pt
 dataset: datasets/merged/bouy/data.yaml
 epochs: 15
 patience: 10
