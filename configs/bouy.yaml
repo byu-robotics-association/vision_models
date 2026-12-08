@@ -1,4 +1,4 @@
-base_model: yolov8n.pt
+base_model: releases/bouy-v1.0.0
 dataset: datasets/merged/bouy/data.yaml
 epochs: 15
 patience: 10
