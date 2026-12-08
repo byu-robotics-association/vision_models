@@ -3,6 +3,7 @@ import sys
 
 from ultralytics import YOLO
 from ultralytics.engine.trainer import BaseTrainer
+from github_release import confirm_clean_tree, confirm_git_state
 import yaml
 
 
@@ -48,4 +49,6 @@ if __name__ == '__main__':
     if len(sys.argv) != 2:
         sys.exit(f'Usage: {sys.argv[0]} <config> (eg. configs/bouy.yaml)')
 
+    confirm_clean_tree()
+    confirm_git_state()
     main(sys.argv[1])

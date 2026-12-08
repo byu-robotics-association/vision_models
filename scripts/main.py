@@ -3,12 +3,15 @@ import sys
 from create_release import main as create_release
 from export import FORMATS
 from export import main as export_formats
-from github_release import main as github_release
+from github_release import main as github_release, confirm_clean_tree, confirm_git_state
 from pull_dataset import main as pull_dataset
 from train import main as train
 
 
 def main(model: str, version: str) -> None:
+    confirm_clean_tree()
+    confirm_git_state()
+
     # pull dataset
     print('main.py - Pulling Dataset')
     pull_dataset(model)
