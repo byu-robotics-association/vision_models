@@ -3,12 +3,34 @@ schema_version: 1
 
 # Standardized classes our boat will recognize
 canonical_classes:
-  - red_buoy
-  - green_buoy
   - black_buoy
-  - yellow_buoy
+  - black_circle
+  - black_cross
+  - black_target_boat
+  - black_triangle
   - blue_buoy
+  - blue_circle
+  - blue_cross
+  - blue_racquet_ball
+  - blue_triangle
   - dock
+  - green_buoy
+  - green_circle
+  - green_cross
+  - green_light_buoy
+  - green_pole_buoy
+  - green_triangle
+  - red_buoy
+  - red_circle
+  - red_cross
+  - red_light_buoy
+  - red_pole_buoy
+  - red_racquet_ball
+  - red_square
+  - red_triangle
+  - yellow_buoy
+  - yellow_racquet_ball
+  - yellow_target_boat
 
 # Datasets to pull and merge
 sources:
@@ -26,33 +48,33 @@ sources:
     # Keys are the source class names from its data.yaml (in ID order)
     class_map:
       black_buoy: black_buoy
-      # black_circle: null
-      # black_cross: null
-      # black_target_boat: null
-      # black_triangle: null
+      black_circle: black_circle
+      black_cross: black_cross
+      black_target_boat: black_target_boat
+      black_triangle: black_triangle
       blue_buoy: blue_buoy
-      # blue_circle: null
-      # blue_cross: null
-      # blue_racquet_ball: null
-      # blue_triangle: null
+      blue_circle: blue_circle
+      blue_cross: blue_cross
+      blue_racquet_ball: blue_racquet_ball
+      blue_triangle: blue_triangle
       dock: dock
       green_buoy: green_buoy
-      # green_circle: null
-      # green_cross: null
-      # green_light_buoy: null
-      # green_pole_buoy: null
-      # green_triangle: null
+      green_circle: green_circle
+      green_cross: green_cross
+      green_light_buoy: green_light_buoy
+      green_pole_buoy: green_pole_buoy
+      green_triangle: green_triangle
       red_buoy: red_buoy
-      # red_circle: null
-      # red_cross: null
-      # red_light_buoy: null
-      # red_pole_buoy: null
-      # red_racquet_ball: null
-      # red_square: null
-      # red_triangle: null
+      red_circle: red_circle
+      red_cross: red_cross
+      red_light_buoy: red_light_buoy
+      red_pole_buoy: red_pole_buoy
+      red_racquet_ball: red_racquet_ball
+      red_square: red_square
+      red_triangle: red_triangle
       yellow_buoy: yellow_buoy
-      # yellow_racquet_ball: null
-      # yellow_target_boat: null
+      yellow_racquet_ball: yellow_racquet_ball
+      yellow_target_boat: yellow_target_boat
 
   
   - name: roboboat-soe01-buoys
@@ -68,6 +90,6 @@ sources:
 
     # This dataset's class names really are '0', '1' and '2' (see its data.yaml)
     class_map:
-      "0": green_buoy
-      # "1": red_racquet_ball
-      "2": red_buoy
+      "0": green_pole_buoy
+      "1": red_racquet_ball
+      "2": red_pole_buoy
