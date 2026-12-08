@@ -71,3 +71,11 @@ def test_expected_images_must_be_positive_int() -> None:
 def test_expected_images_is_optional() -> None:
     assert 'expected_images' not in VALID['sources'][0]
     assert validate_sources(VALID) == []
+
+
+def test_unmapped_modes() -> None:
+    assert validate_sources(with_source(unmapped='drop')) == []
+    assert validate_sources(with_source(unmapped='background')) == []
+    assert validate_sources(with_source(unmapped='skip')) == [
+        'example: "unmapped" must be one of background, drop'
+    ]

@@ -1,6 +1,7 @@
 base_model: yolov8n.pt
 dataset: datasets/merged/dummy/data.yaml
-epochs: 7
+epochs: 50
+patience: 15
 imgsz: 640
-device: mps  # Makes sure to use the GPU (runs much faster)
+# device: mps  # Makes sure to use the GPU (runs much faster)
 deterministic: false  # Hides a warning that appears while running on GPU

@@ -110,6 +110,13 @@ def confirm_git_state(training_commit: str) -> None:
         )
 
 
+def confirm_clean_tree() -> None:
+    if status := git('status', '--porcelain'):
+        sys.exit(
+            f'Working tree is not clean:\n {status}\n'
+            'Commit changes before releasing.'
+        )
+
 def release(tag: str, files: list[Path], training_commit: str, notes_path: Path) -> str:
     """Create the GitHub release, upload the files and return the release URL."""
     return subprocess.run(

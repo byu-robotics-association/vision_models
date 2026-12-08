@@ -1,6 +1,9 @@
 base_model: yolov8n.pt
 dataset: datasets/merged/bouy/data.yaml
-epochs: 100
+epochs: 15
+patience: 10
+close_mosaic: 3
+save_period: 5
 imgsz: 640
-device: mps  # Makes sure to use the GPU (runs much faster)
+# device: mps  # Makes sure to use the GPU (runs much faster) (only needed on MacOS)
 deterministic: false  # Hides a warning that appears while running on GPU

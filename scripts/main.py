@@ -3,7 +3,7 @@ import sys
 from create_release import main as create_release
 from export import FORMATS
 from export import main as export_formats
-from github_release import main as github_release
+from github_release import main as github_release, confirm_clean_tree, confirm_git_state, git
 from pull_dataset import main as pull_dataset
 from train import main as train
 
@@ -59,9 +59,13 @@ if __name__ == '__main__':
         args.remove('--dry-run')
     if len(args) != 2:
         sys.exit(
-            f'Usage: {sys.argv[0]} <model> <version> [--dry-run] \
-(eg. bouy v1.0.0)'
+            f'Usage: {sys.argv[0]} <model> <version> [--dry-run]'
+            ' (eg. bouy v1.0.0)'
         )
     if not args[1].startswith('v'):
         sys.exit(f'Usage: <version> {args[1]} must start with v')
+    if not dry_run:
+        confirm_clean_tree()
+        # With a clean tree, HEAD is exactly the code that will be trained
+        confirm_git_state(git('rev-parse', 'HEAD'))
     main(args[0], args[1])

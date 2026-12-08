@@ -35,6 +35,40 @@ def dataset_id(model: str) -> str:
     )
 
 
+def base_model_info(base_path: str) -> dict[str, Any]:
+    """
+    Describe the weights a model was trained from.
+
+    A file from an earlier release (with its manifest.json beside it, listing
+    the file with the same hash) is recorded by that release's name and
+    version. Anything else, such as yolov8n.pt, is recorded by filename.
+    """
+    path = Path(base_path)
+    info: dict[str, Any] = {'name': path.name}
+
+    if not path.is_file():
+        # Can't hash or trace a file that is no longer here, so keep the name
+        print(f'Warning: base model {base_path} not found; recording name only')
+        return info
+
+    info['sha256'] = sha256(path)
+
+    manifest_path = path.parent / 'manifest.json'
+    if manifest_path.is_file():
+        base_manifest = json.loads(manifest_path.read_text())
+        listed = {f['filename']: f['sha256'] for f in base_manifest.get('files', [])}
+        if listed.get(path.name) == info['sha256']:
+            info['name'] = base_manifest['name']
+            info['version'] = base_manifest['version']
+        else:
+            print(
+                f'Warning: {path} does not match the hash in {manifest_path}; '
+                'recording it as a plain file'
+            )
+
+    return info
+
+
 def make_manifest(model: str, version: str, release_path: Path) -> dict[str, Any]:
     ckpt = torch.load(
         release_path / f'{model}.pt', map_location='cpu', weights_only=False
@@ -54,6 +88,7 @@ def make_manifest(model: str, version: str, release_path: Path) -> dict[str, Any
         # If just one number, it's square
         'imgsz': [imgsz, imgsz] if isinstance(imgsz, int) else list(imgsz),
         'dataset': dataset_id(model),
+        'base_model': base_model_info(ckpt['train_args']['model']),
         'training_commit': ckpt['git']['commit'],
         'ultralytics_version': ckpt['version'],
         'metrics': {
@@ -71,6 +106,13 @@ def make_manifest(model: str, version: str, release_path: Path) -> dict[str, Any
     jsonschema.validate(manifest, schema)  # raises ValidationError if invalid
     (release_path / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     return manifest
+
+
+def format_base_model(base_model: dict[str, Any]) -> str:
+    """Render a base_model entry for the release notes."""
+    if 'version' in base_model:
+        return f'{base_model["name"]} v{base_model["version"]}'
+    return f'`{base_model["name"]}`'
 
 
 def write_release_notes(
@@ -117,6 +159,7 @@ def write_release_notes(
         f'{manifest["ultralytics_version"]}.',
         '',
         f'- Dataset: `{manifest["dataset"]}`',
+        f'- Base model: {format_base_model(manifest["base_model"])}',
         f'- Input size: {manifest["imgsz"][0]}x{manifest["imgsz"][1]}',
         '',
         '## Validation metrics',

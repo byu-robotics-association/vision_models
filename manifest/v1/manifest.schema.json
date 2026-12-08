@@ -38,6 +38,28 @@
         "dataset": {
             "type": "string"
         },
+        "base_model": {
+            "type": "object",
+            "description": "Weights this model was trained from. Earlier releases of ours have a name and version; anything else (eg. yolov8n.pt) has only its filename",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string",
+                    "description": "Major.Minor.Patch, only when the base is one of our releases",
+                    "pattern": "^\\d+\\.\\d+\\.\\d+$"
+                },
+                "sha256": {
+                    "type": "string",
+                    "pattern": "^[\\da-fA-F]{64}$"
+                }
+            },
+            "required": [
+                "name"
+            ],
+            "additionalProperties": false
+        },
         "training_commit": {
             "type": "string",
             "pattern": "^[\\da-fA-F]{40}$"
