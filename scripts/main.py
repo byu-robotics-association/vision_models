@@ -8,7 +8,7 @@ from pull_dataset import main as pull_dataset
 from train import main as train
 
 
-def main(model: str, version: str) -> None:
+def main(model: str, version: str, dry_run=True, preapprove=False) -> None:
     # pull dataset
     print('main.py - Pulling Dataset')
     pull_dataset(model)
@@ -26,7 +26,7 @@ def main(model: str, version: str) -> None:
     release_path = create_release(model, version, weights)
 
     # release to Github
-    if not dry_run:
+    if not dry_run and not preapprove:
         github_release(release_path, dry_run=True)
 
         BOOL_MAP = {
@@ -49,7 +49,7 @@ def main(model: str, version: str) -> None:
         if not should_continue:
             return
 
-    github_release(release_path, dry_run)
+    github_release(release_path, dry_run and not preapprove)
 
 
 if __name__ == '__main__':
@@ -57,6 +57,10 @@ if __name__ == '__main__':
     dry_run = '--dry-run' in args
     if dry_run:
         args.remove('--dry-run')
+    preapprove = '--preapprove' in args
+    if preapprove:
+        args.remove('--preapprove')
+
     if len(args) != 2:
         sys.exit(
             f'Usage: {sys.argv[0]} <model> <version> [--dry-run]'
@@ -68,4 +72,7 @@ if __name__ == '__main__':
         confirm_clean_tree()
         # With a clean tree, HEAD is exactly the code that will be trained
         confirm_git_state(git('rev-parse', 'HEAD'))
-    main(args[0], args[1])
+    if preapprove:
+        print("WARNING: This model will release to Github once it's finished without asking for confirmation.")
+        
+    main(args[0], args[1], dry_run=dry_run, preapprove=preapprove)
