@@ -3,8 +3,9 @@ import sys
 
 from ultralytics import YOLO
 from ultralytics.engine.trainer import BaseTrainer
-from github_release import confirm_clean_tree, confirm_git_state, git
 import yaml
+
+from scripts.github import confirm_clean_tree, confirm_git_state, git
 
 
 def main(config_arg: str) -> Path:
