@@ -103,13 +103,41 @@ def compare_v1_datasets(old: str, new: str) -> bool:
     return sorted(old.split('+')) == sorted(new.split('+'))
 
 
+def v1_dataset_string(sources: list[dict[str, Any]]) -> str:
+    """Rebuild a v1 manifest's dataset string from v2 sources."""
+    return '+'.join(source['dataset'] for source in sources)
+
+
+def change_level(last: dict[str, Any], new: dict[str, Any]) -> str:
+    """
+    Say how a new model differs from the last release: major, minor or patch.
+
+    last is the last release's manifest (v1 or v2). new needs classes, imgsz
+    and sources.
+    """
+    if last['classes'] != new['classes'] or last['imgsz'] != new['imgsz']:
+        return 'major'
+
+    if last.get('schema_version', 1) == 1:
+        # v1 only recorded dataset IDs, so a class_map change since a v1
+        # release can't be detected
+        same_data = compare_v1_datasets(
+            last['dataset'], v1_dataset_string(new['sources'])
+        )
+    else:
+        # Both are sorted when the manifest is made, so they compare directly
+        same_data = last['sources'] == new['sources']
+
+    return 'patch' if same_data else 'minor'
+
+
 def calculate_new_version(model: str, manifest: dict[str, Any]) -> tuple[int, int, int]:
     """
     Calculate the appropriate version number for this release based on conventions.
 
     Version number format: <major>.<minor>.<bump>
-    Major: Changes to classes recognized
-    Minor: Changes to datasets used
+    Major: Changes to classes recognized or input size
+    Minor: Changes to datasets used, or how their classes are mapped
     Bump: Simple retrainings such as using an updated base model or additional epochs
     """
     last_version = get_latest_version(model)
@@ -118,15 +146,14 @@ def calculate_new_version(model: str, manifest: dict[str, Any]) -> tuple[int, in
         return (1, 0, 0)
 
     last_manifest = pull_release_manifest(model, '.'.join(map(str, last_version)))
-    if (
-        last_manifest['classes'] != manifest['classes']
-        or last_manifest['imgsz'] != manifest['imgsz']
-    ):
-        return (last_version[0] + 1, 0, 0)
-    elif not compare_v1_datasets(last_manifest['dataset'], manifest['dataset']):
-        return (last_version[0], last_version[1] + 1, 0)
-    else:
-        return (last_version[0], last_version[1], last_version[2] + 1)
+    major, minor, patch = last_version
+    level = change_level(last_manifest, manifest)
+
+    if level == 'major':
+        return (major + 1, 0, 0)
+    if level == 'minor':
+        return (major, minor + 1, 0)
+    return (major, minor, patch + 1)
 
 
 def confirm_tag_is_new(tag: str) -> None:

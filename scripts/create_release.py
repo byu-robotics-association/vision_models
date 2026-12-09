@@ -3,20 +3,28 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from typing import Any
 
 from export import FORMATS
-from github import calculate_new_version, get_latest_version, NOTES_FILENAME
+from github import calculate_new_version, get_latest_version, git, NOTES_FILENAME
 import jsonschema
 import torch
 from ultralytics import YOLO
 import yaml
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA_PATH = Path(f'manifest/v{SCHEMA_VERSION}/manifest.schema.json')
 VERSION_PATTERN = re.compile(r'^v\d+\.\d+\.\d+$')
+
+# Config keys left out of the manifest's training.config: base_model and
+# dataset have their own fields, and device depends on the machine, not the model
+CONFIG_KEYS_RECORDED_ELSEWHERE = {'base_model', 'dataset', 'device'}
+
+# Matches the dataset IDs in a manifest's sources
+ROBOFLOW_ID_PATTERN = re.compile(r'^roboflow:([^/]+)/(.+)@v(\d+)$')
 
 
 def sha256(path: Path) -> str:
@@ -27,12 +35,69 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def dataset_id(model: str) -> str:
+def sources_info(model: str) -> list[dict[str, Any]]:
+    """
+    Describe the datasets a model is trained on, for the manifest's sources.
+
+    Only fields that change the training data are kept (not notes like
+    license). Sorted, so reordering the sources file doesn't look like a change.
+    """
     with open(f'datasets/sources/{model}.yaml') as f:
         sources = yaml.safe_load(f)['sources']
-    return '+'.join(
-        f'roboflow:{s["workspace"]}/{s["project"]}@v{s["version"]}' for s in sources
-    )
+
+    info = [
+        {
+            'dataset': f'roboflow:{s["workspace"]}/{s["project"]}@v{s["version"]}',
+            'use': sorted(s['use']),
+            'class_map': dict(s['class_map']),
+        }
+        for s in sources
+    ]
+    return sorted(info, key=lambda s: s['dataset'])
+
+
+def training_config(model: str, training_commit: str) -> dict[str, Any]:
+    """
+    Read the training config exactly as it was when the model was trained.
+
+    train.py refuses to run with uncommitted changes, so the config at the
+    training commit is the one that was used, even if it has changed since.
+    """
+    path = f'configs/{model}.yaml'
+    try:
+        text = git('show', f'{training_commit}:{path}')
+    except subprocess.CalledProcessError:
+        print(
+            f'Warning: could not read {path} at commit {training_commit[:8]}; '
+            'recording the current file instead'
+        )
+        text = Path(path).read_text()
+
+    config = yaml.safe_load(text) or {}
+    return {
+        key: value
+        for key, value in config.items()
+        if key not in CONFIG_KEYS_RECORDED_ELSEWHERE
+    }
+
+
+def training_info(model: str, ckpt: dict[str, Any]) -> dict[str, Any]:
+    """Describe how a model was trained, including how many epochs really ran."""
+    results = ckpt['train_results']
+    epochs = results['epoch']
+    # Ultralytics keeps the weights with the highest fitness, which for
+    # detection is mAP50-95. It only replaces them on a strictly higher score,
+    # so the best epoch is the first one with the top score.
+    scores = results['metrics/mAP50-95(B)']
+    best_index = scores.index(max(scores))
+
+    return {
+        'config': training_config(model, ckpt['git']['commit']),
+        'epochs': ckpt['train_args']['epochs'],
+        # Fewer than epochs if early stopping (patience) ended training
+        'epochs_trained': epochs[-1],
+        'best_epoch': epochs[best_index],
+    }
 
 
 def base_model_info(base_path: str) -> dict[str, Any]:
@@ -81,26 +146,83 @@ def describe_model(model: str, weights: Path) -> dict[str, Any]:
     # 'ema' is set to None. Mid-training checkpoints still have 'ema'.
     names = (ckpt.get('ema') or ckpt['model']).names
     imgsz = ckpt['train_args']['imgsz']
-    metrics = ckpt['train_metrics']
 
     return {
         # Must be sorted
         'classes': [names[i] for i in sorted(names)],
         # If just one number, it's square
         'imgsz': [imgsz, imgsz] if isinstance(imgsz, int) else list(imgsz),
-        'dataset': dataset_id(model),
+        'sources': sources_info(model),
         'base_model': base_model_info(ckpt['train_args']['model']),
+        'training': training_info(model, ckpt),
         'training_commit': ckpt['git']['commit'],
         'ultralytics_version': ckpt['version'],
-        'metrics': {
-            'map50': metrics['metrics/mAP50(B)'],
-            'map50_95': metrics['metrics/mAP50-95(B)'],
-        },
     }
 
 
+def evaluate_model(weights: Path, classes: list[str]) -> dict[str, Any]:
+    """Evaluate a model on the val split of its dataset, overall and per class."""
+    ckpt = torch.load(weights, map_location='cpu', weights_only=False)
+    data = ckpt['train_args']['data']
+
+    model = YOLO(weights)
+    # The metrics object doesn't keep the total image count, so read it from the
+    # validator when it finishes
+    seen: list[int] = []
+    model.add_callback('on_val_end', lambda validator: seen.append(validator.seen))
+
+    # Keep Ultralytics' output folder out of runs/
+    with tempfile.TemporaryDirectory() as tmp:
+        results = model.val(
+            data=data, split='val', plots=False, project=tmp, name='val'
+        )
+
+    def scores(p: float, r: float, ap50: float, ap: float) -> dict[str, float]:
+        return {
+            'precision': round(float(p), 5),
+            'recall': round(float(r), 5),
+            'map50': round(float(ap50), 5),
+            'map50_95': round(float(ap), 5),
+        }
+
+    box = results.box
+    per_class = []
+    for class_id, name in enumerate(classes):
+        entry: dict[str, Any] = {
+            'class': name,
+            'images': int(results.nt_per_image[class_id]),
+            'instances': int(results.nt_per_class[class_id]),
+        }
+        if class_id in results.ap_class_index:
+            i = list(results.ap_class_index).index(class_id)
+            entry.update(scores(*box.class_result(i)))
+        else:
+            # No examples of this class in the val split, so no score
+            entry.update(dict.fromkeys(('precision', 'recall', 'map50', 'map50_95')))
+        per_class.append(entry)
+
+    return {
+        'split': 'val',
+        'all': {
+            'images': seen[0],
+            'instances': int(results.nt_per_class.sum()),
+            **scores(box.mp, box.mr, box.map50, box.map),
+        },
+        'per_class': per_class,
+    }
+
+
+def file_format(path: Path) -> str:
+    """Name a release file's format: pytorch for .pt, else its export format."""
+    return 'pytorch' if path.suffix == '.pt' else path.suffix.removeprefix('.')
+
+
 def make_manifest(
-    model: str, version: str, description: dict[str, Any], release_path: Path
+    model: str,
+    version: str,
+    description: dict[str, Any],
+    metrics: dict[str, Any],
+    release_path: Path,
 ) -> dict[str, Any]:
     """Write and return manifest.json for the files in the release folder."""
     manifest = {
@@ -108,8 +230,9 @@ def make_manifest(
         'name': model,
         'version': version.removeprefix('v'),
         **description,
+        'metrics': metrics,
         'files': [
-            {'filename': p.name, 'sha256': sha256(p)}
+            {'filename': p.name, 'format': file_format(p), 'sha256': sha256(p)}
             for p in sorted(release_path.iterdir())
             if p.suffix in ('.pt', *(f'.{fmt}' for fmt in FORMATS))
         ],
@@ -128,56 +251,56 @@ def format_base_model(base_model: dict[str, Any]) -> str:
     return f'`{base_model["name"]}`'
 
 
-def write_release_notes(
-    model_path: Path, manifest: dict[str, Any], release_path: Path
-) -> None:
-    """Evaluate the model on the val split and write a per-class metrics table."""
-    ckpt = torch.load(model_path, map_location='cpu', weights_only=False)
-    data = ckpt['train_args']['data']
+def format_source(source: dict[str, Any]) -> str:
+    """Render a manifest source for the release notes, linked if possible."""
+    splits = ', '.join(source['use'])
+    match = ROBOFLOW_ID_PATTERN.match(source['dataset'])
+    if not match:
+        return f'`{source["dataset"]}` ({splits})'
+    workspace, project, version = match.groups()
+    url = f'https://universe.roboflow.com/{workspace}/{project}/dataset/{version}'
+    return f'[{workspace}/{project} v{version}]({url}) ({splits})'
 
-    model = YOLO(model_path)
-    # The metrics object doesn't keep the total image count, so read it from the
-    # validator when it finishes
-    seen: list[int] = []
-    model.add_callback('on_val_end', lambda validator: seen.append(validator.seen))
 
-    # Keep Ultralytics' output folder out of runs/
-    with tempfile.TemporaryDirectory() as tmp:
-        results = model.val(
-            data=data, split='val', plots=False, project=tmp, name='val'
-        )
-
-    box = results.box
-    rows = [
-        '| Class | Images | Instances | Precision | Recall | mAP50 | mAP50-95 |',
-        '|---|---:|---:|---:|---:|---:|---:|',
-        f'| **all** | {seen[0]} | {int(results.nt_per_class.sum())} '
-        f'| {box.mp:.3f} | {box.mr:.3f} '
-        f'| {box.map50:.3f} | {box.map:.3f} |',
+def format_metrics_row(label: str, entry: dict[str, Any]) -> str:
+    """Render one row of the metrics table. Missing scores show as a dash."""
+    scores = [
+        '—' if entry[key] is None else f'{entry[key]:.3f}'
+        for key in ('precision', 'recall', 'map50', 'map50_95')
     ]
-    for class_id, name in enumerate(manifest['classes']):
-        images = int(results.nt_per_image[class_id])
-        instances = int(results.nt_per_class[class_id])
-        if class_id in results.ap_class_index:
-            i = list(results.ap_class_index).index(class_id)
-            p, r, ap50, ap = box.class_result(i)
-            scores = f'{p:.3f} | {r:.3f} | {ap50:.3f} | {ap:.3f}'
-        else:
-            # No examples of this class in the val split, so no score
-            scores = '— | — | — | —'
-        rows.append(f'| {name} | {images} | {instances} | {scores} |')
+    return (
+        f'| {label} | {entry["images"]} | {entry["instances"]} | '
+        + ' | '.join(scores)
+        + ' |'
+    )
+
+
+def write_release_notes(manifest: dict[str, Any], release_path: Path) -> None:
+    """Write the release notes (the GitHub release description) from a manifest."""
+    metrics = manifest['metrics']
+    training = manifest['training']
+
+    if training['epochs_trained'] < training['epochs']:
+        epochs = f'{training["epochs_trained"]} of {training["epochs"]} (stopped early)'
+    else:
+        epochs = str(training['epochs_trained'])
 
     notes = [
         f'Trained on commit {manifest["training_commit"]} with Ultralytics '
         f'{manifest["ultralytics_version"]}.',
         '',
-        f'- Dataset: `{manifest["dataset"]}`',
+        '- Datasets:',
+        *(f'  - {format_source(source)}' for source in manifest['sources']),
         f'- Base model: {format_base_model(manifest["base_model"])}',
         f'- Input size: {manifest["imgsz"][0]}x{manifest["imgsz"][1]}',
+        f'- Epochs: {epochs}, best was epoch {training["best_epoch"]}',
         '',
-        '## Validation metrics',
+        f'## Metrics ({metrics["split"]} split)',
         '',
-        *rows,
+        '| Class | Images | Instances | Precision | Recall | mAP50 | mAP50-95 |',
+        '|---|---:|---:|---:|---:|---:|---:|',
+        format_metrics_row('**all**', metrics['all']),
+        *(format_metrics_row(e['class'], e) for e in metrics['per_class']),
         '',
     ]
     (release_path / NOTES_FILENAME).write_text('\n'.join(notes) + '\n')
@@ -221,8 +344,9 @@ def main(model: str, weights: Path | None = None, version: str | None = None) ->
             weights.with_suffix(f'.{file_format}'),
             release_path / f'{model}.{file_format}',
         )
-    manifest = make_manifest(model, version, description, release_path)
-    write_release_notes(release_path / f'{model}.pt', manifest, release_path)
+    metrics = evaluate_model(release_path / f'{model}.pt', description['classes'])
+    manifest = make_manifest(model, version, description, metrics, release_path)
+    write_release_notes(manifest, release_path)
     shutil.copy2(f'manifest/v{SCHEMA_VERSION}/manifest.schema.json', release_path)
 
     print('Release path:', release_path)
@@ -250,7 +374,7 @@ def planned_description(model: str) -> dict[str, Any]:
     return {
         'classes': list(sources.get('canonical_classes', [])),
         'imgsz': [imgsz, imgsz] if isinstance(imgsz, int) else list(imgsz),
-        'dataset': dataset_id(model),
+        'sources': sources_info(model),
     }
 
 

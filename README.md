@@ -24,9 +24,11 @@ datasets/
   sources/<model>.yaml      # Which Roboflow datasets each model uses and how to map their classes
   raw/                      # Raw Roboflow downloads, shared by all models (git-ignored)
   merged/<model>/           # Merged, class-mapped YOLO dataset (git-ignored, rebuilt each run)
-manifest/v1/
-  manifest.schema.json      # Schema every release manifest must match
-  manifest.example.json     # Example manifest
+manifest/
+  v2/                       # Current manifest format
+    manifest.schema.json    # Schema every new release manifest must match
+    manifest.example.json   # Example manifest
+  v1/                       # Older format, kept so earlier releases still validate
 scripts/
   main.py                   # Runs the whole pipeline: pull, train, export, release
   pull_dataset.py           # Download and merge the datasets in sources/<model>.yaml
@@ -104,9 +106,23 @@ Here's an outline of the steps of each script in `scripts/`
   `releases/bouy-v1.0.0/bouy.pt`), so its `manifest.json` sits beside it and
   the new release records it by name and version
 
+- Evaluates the released weights on the val split and writes the overall and
+  per-class scores to the manifest's `metrics` and to `release_notes.md`
+
+- The manifest (format v2) also records each dataset with the splits used and
+  its `class_map` (`sources`), and the training settings from
+  `configs/<model>.yaml` as they were at the training commit, with how many
+  epochs actually ran and which was best (`training`)
+
+- If no `--version` is given, suggests one by comparing with the latest
+  release and asks you to confirm it:
+  - **major**: classes or input size changed
+  - **minor**: datasets, the splits used, or a `class_map` changed
+  - **patch**: anything else, such as more epochs or a new base model
+
   ```
   Usage: ./scripts/create_release.py <model> [weights] [--version vX.Y.Z]
-  # eg. bouy v1.0.0 runs/bouy-2/weights/best.pt
+  # eg. bouy runs/bouy-2/weights/best.pt
   ```
 
 #### `github_release.py`

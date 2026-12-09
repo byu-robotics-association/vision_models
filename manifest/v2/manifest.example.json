@@ -1,0 +1,90 @@
+{
+  "schema_version": 2,
+  "name": "bouy",
+  "version": "2.0.0",
+  "classes": [
+    "red_buoy",
+    "green_buoy"
+  ],
+  "imgsz": [
+    640,
+    640
+  ],
+  "sources": [
+    {
+      "dataset": "roboflow:roboboat-soe01/buoys-dkb8e@v1",
+      "use": [
+        "train",
+        "val"
+      ],
+      "class_map": {
+        "0": "green_buoy",
+        "1": null,
+        "2": "red_buoy"
+      }
+    }
+  ],
+  "base_model": {
+    "name": "bouy",
+    "version": "1.0.0",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "training": {
+    "config": {
+      "epochs": 15,
+      "patience": 10,
+      "close_mosaic": 3,
+      "save_period": 5,
+      "imgsz": 640,
+      "deterministic": false
+    },
+    "epochs": 15,
+    "epochs_trained": 12,
+    "best_epoch": 2
+  },
+  "training_commit": "0123456789abcdef0123456789abcdef01234567",
+  "ultralytics_version": "8.4.175",
+  "metrics": {
+    "split": "val",
+    "all": {
+      "images": 106,
+      "instances": 258,
+      "precision": 0.99,
+      "recall": 0.975,
+      "map50": 0.991,
+      "map50_95": 0.671
+    },
+    "per_class": [
+      {
+        "class": "red_buoy",
+        "images": 86,
+        "instances": 127,
+        "precision": 0.988,
+        "recall": 0.961,
+        "map50": 0.987,
+        "map50_95": 0.659
+      },
+      {
+        "class": "green_buoy",
+        "images": 97,
+        "instances": 131,
+        "precision": 0.992,
+        "recall": 0.99,
+        "map50": 0.995,
+        "map50_95": 0.683
+      }
+    ]
+  },
+  "files": [
+    {
+      "filename": "bouy.onnx",
+      "format": "onnx",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "filename": "bouy.pt",
+      "format": "pytorch",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  ]
+}
