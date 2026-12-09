@@ -1,9 +1,9 @@
 from pathlib import Path
 import sys
 
+from github import confirm_clean_tree, confirm_git_state, git
 from ultralytics import YOLO
 from ultralytics.engine.trainer import BaseTrainer
-from github_release import confirm_clean_tree, confirm_git_state, git
 import yaml
 
 

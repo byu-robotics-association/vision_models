@@ -1,0 +1,320 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/byu-robotics-association/vision_models/main/manifest/v2/manifest.schema.json",
+    "title": "Release Manifest",
+    "description": "Schema for manifest files for model version releases",
+    "type": "object",
+    "properties": {
+        "schema_version": {
+            "const": 2
+        },
+        "name": {
+            "type": "string",
+            "description": "Name of model family. For example, 'buoys'"
+        },
+        "version": {
+            "type": "string",
+            "description": "Major.Minor.Patch",
+            "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "classes": {
+            "type": "array",
+            "description": "Classes detected by this model. The model itself only reports IDs (integer), which corresponds the indices in this array, so order needs to be preserved",
+            "items": {
+                "type": "string"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+        },
+        "imgsz": {
+            "type": "array",
+            "items": {
+                "type": "integer",
+                "minimum": 1
+            },
+            "minItems": 2,
+            "maxItems": 2
+        },
+        "sources": {
+            "type": "array",
+            "description": "Datasets the model was trained on and how their classes were mapped onto ours, sorted by dataset",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "dataset": {
+                        "type": "string",
+                        "description": "eg. roboflow:<workspace>/<project>@v<version>"
+                    },
+                    "use": {
+                        "type": "array",
+                        "description": "Splits of this dataset that were used",
+                        "items": {
+                            "enum": [
+                                "train",
+                                "val",
+                                "test"
+                            ]
+                        },
+                        "minItems": 1,
+                        "uniqueItems": true
+                    },
+                    "class_map": {
+                        "type": "object",
+                        "description": "This dataset's class names mapped to ours (null = dropped). Classes not listed were dropped too",
+                        "additionalProperties": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    }
+                },
+                "required": [
+                    "dataset",
+                    "use",
+                    "class_map"
+                ],
+                "additionalProperties": false
+            },
+            "minItems": 1
+        },
+        "base_model": {
+            "type": "object",
+            "description": "Weights this model was trained from. Earlier releases of ours have a name and version; anything else (eg. yolov8n.pt) has only its filename",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string",
+                    "description": "Major.Minor.Patch, only when the base is one of our releases",
+                    "pattern": "^\\d+\\.\\d+\\.\\d+$"
+                },
+                "sha256": {
+                    "type": "string",
+                    "pattern": "^[\\da-fA-F]{64}$"
+                }
+            },
+            "required": [
+                "name"
+            ],
+            "additionalProperties": false
+        },
+        "training": {
+            "type": "object",
+            "properties": {
+                "config": {
+                    "type": "object",
+                    "description": "Ultralytics training arguments set in configs/<name>.yaml, except base_model, dataset and device"
+                },
+                "epochs": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Epochs requested"
+                },
+                "epochs_trained": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Epochs that ran. Less than epochs if training stopped early"
+                },
+                "best_epoch": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Epoch the released weights come from (highest mAP50-95 on val)"
+                }
+            },
+            "required": [
+                "config",
+                "epochs",
+                "epochs_trained",
+                "best_epoch"
+            ],
+            "additionalProperties": false
+        },
+        "training_commit": {
+            "type": "string",
+            "pattern": "^[\\da-fA-F]{40}$"
+        },
+        "ultralytics_version": {
+            "type": "string",
+            "description": "Version of Ultralytics library used",
+            "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "metrics": {
+            "type": "object",
+            "description": "Evaluation of the released weights. Scores are null for a class with no examples in the split",
+            "properties": {
+                "split": {
+                    "enum": [
+                        "train",
+                        "val",
+                        "test"
+                    ]
+                },
+                "all": {
+                    "type": "object",
+                    "properties": {
+                        "images": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "instances": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "precision": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 1
+                        },
+                        "recall": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 1
+                        },
+                        "map50": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 1
+                        },
+                        "map50_95": {
+                            "type": [
+                                "number",
+                                "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 1
+                        }
+                    },
+                    "required": [
+                        "images",
+                        "instances",
+                        "precision",
+                        "recall",
+                        "map50",
+                        "map50_95"
+                    ],
+                    "additionalProperties": false
+                },
+                "per_class": {
+                    "type": "array",
+                    "description": "One entry per class, in class ID order",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "class": {
+                                "type": "string"
+                            },
+                            "images": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "instances": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "precision": {
+                                "type": [
+                                    "number",
+                                    "null"
+                                ],
+                                "minimum": 0,
+                                "maximum": 1
+                            },
+                            "recall": {
+                                "type": [
+                                    "number",
+                                    "null"
+                                ],
+                                "minimum": 0,
+                                "maximum": 1
+                            },
+                            "map50": {
+                                "type": [
+                                    "number",
+                                    "null"
+                                ],
+                                "minimum": 0,
+                                "maximum": 1
+                            },
+                            "map50_95": {
+                                "type": [
+                                    "number",
+                                    "null"
+                                ],
+                                "minimum": 0,
+                                "maximum": 1
+                            }
+                        },
+                        "required": [
+                            "class",
+                            "images",
+                            "instances",
+                            "precision",
+                            "recall",
+                            "map50",
+                            "map50_95"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": [
+                "split",
+                "all",
+                "per_class"
+            ],
+            "additionalProperties": false
+        },
+        "files": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "filename": {
+                        "type": "string"
+                    },
+                    "format": {
+                        "type": "string",
+                        "description": "pytorch for .pt, otherwise the Ultralytics export format (eg. onnx)"
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "pattern": "^[\\da-fA-F]{64}$"
+                    }
+                },
+                "required": [
+                    "filename",
+                    "format",
+                    "sha256"
+                ],
+                "additionalProperties": false
+            },
+            "minItems": 1
+        }
+    },
+    "required": [
+        "schema_version",
+        "name",
+        "version",
+        "classes",
+        "imgsz",
+        "sources",
+        "base_model",
+        "training",
+        "training_commit",
+        "ultralytics_version",
+        "metrics",
+        "files"
+    ],
+    "additionalProperties": false
+}

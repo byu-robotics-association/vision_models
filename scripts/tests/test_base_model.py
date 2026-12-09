@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 
 import jsonschema
+import pytest
 
 # create_release imports its sibling modules by bare name (eg. `from export
 # import ...`), so the scripts folder must be importable directly
@@ -61,8 +62,10 @@ def test_modified_release_file_is_not_trusted(tmp_path: Path) -> None:
     assert info['name'] == 'bouy.pt'
 
 
-def test_example_manifest_matches_schema() -> None:
-    schema = json.loads((REPO / 'manifest/v1/manifest.schema.json').read_text())
-    example = json.loads((REPO / 'manifest/v1/manifest.example.json').read_text())
+@pytest.mark.parametrize('schema_version', [1, 2])
+def test_example_manifest_matches_schema(schema_version: int) -> None:
+    folder = REPO / f'manifest/v{schema_version}'
+    schema = json.loads((folder / 'manifest.schema.json').read_text())
+    example = json.loads((folder / 'manifest.example.json').read_text())
 
     jsonschema.validate(example, schema)
