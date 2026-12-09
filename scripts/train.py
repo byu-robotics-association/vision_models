@@ -1,11 +1,10 @@
 from pathlib import Path
 import sys
 
+from github import confirm_clean_tree, confirm_git_state, git
 from ultralytics import YOLO
 from ultralytics.engine.trainer import BaseTrainer
 import yaml
-
-from scripts.github import confirm_clean_tree, confirm_git_state, git
 
 
 def main(config_arg: str) -> Path:

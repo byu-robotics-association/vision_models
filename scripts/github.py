@@ -5,8 +5,12 @@ import subprocess
 import sys
 from typing import Any
 
-from create_release import NOTES_FILENAME
 from validate_manifest import validate_manifest
+
+# Written by create_release.py and used as the GitHub release description
+# (not uploaded). Defined here so create_release.py can import from this file
+# without the two importing each other.
+NOTES_FILENAME = 'release_notes.md'
 
 # Files in a release folder that are not listed in the manifest's 'files'
 METADATA_FILES = {'manifest.json', 'manifest.schema.json', NOTES_FILENAME}
@@ -16,6 +20,36 @@ def git(*args: str) -> str:
     return subprocess.run(
         ['git', *args], check=True, capture_output=True, text=True
     ).stdout.strip()
+
+
+def list_versions(model: str) -> list[tuple[int, int, int]]:
+    """Return every published version of a model, oldest first."""
+    releases = json.loads(
+        subprocess.run(
+            ['gh', 'release', 'list', '--json', 'tagName,isDraft', '--limit', '1000'],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+    prefix = f'{model}-v'
+    versions = []
+    for r in releases:
+        tag = r['tagName']
+        if r['isDraft'] or not tag.startswith(prefix):
+            continue
+        parts = tag.removeprefix(prefix).split('.')
+        if len(parts) == 3 and all(p.isdigit() for p in parts):
+            versions.append(tuple(int(p) for p in parts))
+    return sorted(versions)
+
+
+def get_latest_version(model: str) -> tuple[int, int, int] | None:
+    """Return the latest version for a model."""
+    versions = list_versions(model)
+    if not versions:
+        return None
+    return versions[-1]
 
 
 def sha256(path: Path) -> str:
@@ -36,6 +70,63 @@ def confirm_gh_ready() -> None:
         sys.exit('gh is not installed. See https://cli.github.com')
     if status.returncode != 0:
         sys.exit(f'gh is not logged in. Run `gh auth login`.\n{status.stderr.strip()}')
+
+
+def pull_release_manifest(model: str, version: str = 'latest') -> dict[str, Any]:
+    if version == 'latest':
+        if latest_version := get_latest_version(model):
+            version = '.'.join(map(str, latest_version))
+        else:
+            sys.exit(f'No releases found for {model}')
+    tag = f'{model}-v{version.removeprefix("v")}'
+
+    result = subprocess.run(
+        [
+            'gh',
+            'release',
+            'download',
+            tag,
+            '--pattern',
+            'manifest.json',
+            '--output',
+            '-',
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f'Could not download the manifest for {tag}:\n{result.stderr.strip()}')
+    return json.loads(result.stdout)
+
+
+def compare_v1_datasets(old: str, new: str) -> bool:
+    return sorted(old.split('+')) == sorted(new.split('+'))
+
+
+def calculate_new_version(model: str, manifest: dict[str, Any]) -> tuple[int, int, int]:
+    """
+    Calculate the appropriate version number for this release based on conventions.
+
+    Version number format: <major>.<minor>.<bump>
+    Major: Changes to classes recognized
+    Minor: Changes to datasets used
+    Bump: Simple retrainings such as using an updated base model or additional epochs
+    """
+    last_version = get_latest_version(model)
+    # If there's no prior release, default to v1.0.0
+    if not last_version:
+        return (1, 0, 0)
+
+    last_manifest = pull_release_manifest(model, '.'.join(map(str, last_version)))
+    if (
+        last_manifest['classes'] != manifest['classes']
+        or last_manifest['imgsz'] != manifest['imgsz']
+    ):
+        return (last_version[0] + 1, 0, 0)
+    elif not compare_v1_datasets(last_manifest['dataset'], manifest['dataset']):
+        return (last_version[0], last_version[1] + 1, 0)
+    else:
+        return (last_version[0], last_version[1], last_version[2] + 1)
 
 
 def confirm_tag_is_new(tag: str) -> None:
@@ -113,9 +204,9 @@ def confirm_git_state(training_commit: str) -> None:
 def confirm_clean_tree() -> None:
     if status := git('status', '--porcelain'):
         sys.exit(
-            f'Working tree is not clean:\n {status}\n'
-            'Commit changes before releasing.'
+            f'Working tree is not clean:\n {status}\nCommit changes before releasing.'
         )
+
 
 def release(tag: str, files: list[Path], training_commit: str, notes_path: Path) -> str:
     """Create the GitHub release, upload the files and return the release URL."""

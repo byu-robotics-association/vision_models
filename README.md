@@ -105,7 +105,7 @@ Here's an outline of the steps of each script in `scripts/`
   the new release records it by name and version
 
   ```
-  Usage: ./scripts/create_release.py <model> <version> [weights]
+  Usage: ./scripts/create_release.py <model> [weights] [--version vX.Y.Z]
   # eg. bouy v1.0.0 runs/bouy-2/weights/best.pt
   ```
 
@@ -125,6 +125,6 @@ Here's an outline of the steps of each script in `scripts/`
 If you just want to run everything all together, `main.py` will run the above steps, asking for confirmation before releasing it to Github.
 
 ```
-Usage: ./scripts/main.py <model> <version> [--dry-run]
+Usage: ./scripts/main.py <model> [--version vX.Y.Z] [--dry-run] [--preapprove]
 # eg. bouy v1.0.0 --dry-run
 ```
