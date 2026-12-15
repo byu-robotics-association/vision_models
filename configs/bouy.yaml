@@ -1,6 +1,6 @@
-base_model: releases/bouy-v1.0.0/bouy.pt
+base_model: releases/bouy-v2.0.0/bouy.pt
 dataset: datasets/merged/bouy/data.yaml
-epochs: 15
+epochs: 25
 patience: 10
 close_mosaic: 3
 save_period: 5
